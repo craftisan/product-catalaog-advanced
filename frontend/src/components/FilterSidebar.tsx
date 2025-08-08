@@ -39,28 +39,28 @@ interface Props {
 }
 
 export default function FilterSidebar({
-                                        categories,
-                                        brands,
-                                        priceRanges,
-                                        color,
-                                        size,
-                                        material,
-                                        memory,
-                                        selectedCategories,
-                                        selectedBrands,
-                                        selectedColor,
-                                        selectedSize,
-                                        selectedMaterial,
-                                        selectedMemory,
-                                        selectedPriceKey,
-                                        onCategoryChange,
-                                        onBrandChange,
-                                        onPriceChange,
-                                        onColorChange,
-                                        onSizeChange,
-                                        onMaterialChange,
-                                        onMemoryChange,
-                                      }: Props) {
+  categories,
+  brands,
+  priceRanges,
+  color,
+  size,
+  material,
+  memory,
+  selectedCategories,
+  selectedBrands,
+  selectedColor,
+  selectedSize,
+  selectedMaterial,
+  selectedMemory,
+  selectedPriceKey,
+  onCategoryChange,
+  onBrandChange,
+  onPriceChange,
+  onColorChange,
+  onSizeChange,
+  onMaterialChange,
+  onMemoryChange,
+}: Props) {
   // strongly-typed sections using the parent's selected arrays
   const sections: Array<{
     title: string;
@@ -69,17 +69,17 @@ export default function FilterSidebar({
     onChange: (keys: string[]) => void;
     multiSelect: boolean;
   }> = [
-    {title: "Categories", options: categories, selectedKeys: selectedCategories, onChange: onCategoryChange, multiSelect: true},
-    {title: "Brands", options: brands, selectedKeys: selectedBrands, onChange: onBrandChange, multiSelect: true},
-    {title: "Color", options: color, selectedKeys: selectedColor, onChange: onColorChange, multiSelect: true},
-    {title: "Size", options: size, selectedKeys: selectedSize, onChange: onSizeChange, multiSelect: true},
-    {title: "Material", options: material, selectedKeys: selectedMaterial, onChange: onMaterialChange, multiSelect: true},
-    {title: "Memory", options: memory, selectedKeys: selectedMemory, onChange: onMemoryChange, multiSelect: true},
+    { title: "Categories", options: categories, selectedKeys: selectedCategories, onChange: onCategoryChange, multiSelect: true },
+    { title: "Brands", options: brands, selectedKeys: selectedBrands, onChange: onBrandChange, multiSelect: true },
+    { title: "Color", options: color, selectedKeys: selectedColor, onChange: onColorChange, multiSelect: true },
+    { title: "Size", options: size, selectedKeys: selectedSize, onChange: onSizeChange, multiSelect: true },
+    { title: "Material", options: material, selectedKeys: selectedMaterial, onChange: onMaterialChange, multiSelect: true },
+    { title: "Memory", options: memory, selectedKeys: selectedMemory, onChange: onMemoryChange, multiSelect: true },
   ];
 
   return (
     <aside className="w-64 bg-white p-4 rounded shadow space-y-6">
-      {sections.map(({title, options, selectedKeys, onChange, multiSelect}) => (
+      {sections.map(({ title, options, selectedKeys, onChange, multiSelect }) => (
         <div key={title}>
           <h4 className="font-semibold mb-2">{title}</h4>
           {options.map((opt) => {
@@ -95,7 +95,7 @@ export default function FilterSidebar({
                   name={multiSelect ? undefined : title}
                   checked={isChecked}
                   onChange={() => {
-                    if(multiSelect) {
+                    if (multiSelect) {
                       const next = isChecked
                         ? selectedKeys.filter((k) => k !== opt.key)
                         : [...selectedKeys, opt.key];

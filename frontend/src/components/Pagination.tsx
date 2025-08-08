@@ -9,7 +9,7 @@ interface Props {
   onPageChange: (newPage: number) => void;
 }
 
-export default function Pagination({page, pageSize, total, onPageChange,}: Props) {
+export default function Pagination({ page, pageSize, total, onPageChange }: Props) {
   const totalPages = Math.ceil(total / pageSize);
   return (
     <div className="flex justify-center items-center space-x-4 mt-6">
