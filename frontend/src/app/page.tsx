@@ -4,12 +4,36 @@ import React, { useEffect, useMemo, useState } from "react";
 import { fetchProducts } from "@/lib/api";
 import { useDebounce } from "@/hooks/useDebounce";
 import SearchBar from "@/components/SearchBar";
-import FilterSidebar from "@/components/FilterSidebar";
+import FilterSidebar, { FacetOption } from "@/components/FilterSidebar";
 import Pagination from "@/components/Pagination";
 import ProductCard from "@/components/ProductCard";
 
+interface ProductsResponse {
+  products: Array<{
+    id: string;
+    name: string;
+    description: string;
+    price: number;
+    imageUrl: string;
+    brand: string;
+    categories: string[];
+    attributes: Record<string, any>;
+  }>;
+  total: number;
+  facets: {
+    categories: FacetOption[];
+    brands: FacetOption[];
+    priceRanges: FacetOption[];
+    color: FacetOption[];
+    size: FacetOption[];
+    material: FacetOption[];
+    memory: FacetOption[];
+  };
+  pagination: { page: number; pageSize: number };
+}
+
 export default function Page() {
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<ProductsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,7 +77,7 @@ export default function Page() {
       .then(setData)
       .catch((e) => {
         if (e.name !== "CanceledError" && e.name !== "AbortError") {
-          setError(e.message || "Failed to load");
+          setError(e.message || "Failed to load products.");
         }
       })
       .finally(() => setLoading(false));
@@ -125,7 +149,7 @@ export default function Page() {
         {!loading && data && (
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-              {data.products.map((product: { id: string; name: string; price: number; imageUrl: string; }) => (
+              {data.products.map((product) => (
                 <ProductCard
                   key={product.id}
                   id={product.id}
