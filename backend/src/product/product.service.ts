@@ -6,10 +6,10 @@ import { performance } from "perf_hooks";
 import { FacetOptionDto, ProductDto } from "@/product/dto/response.dto";
 
 const PRICE_RANGES = [
-  {key: "0-50", label: "$0 - $50", min: 0, max: 50},
-  {key: "50-150", label: "$50 - $150", min: 50, max: 150},
-  {key: "150-500", label: "$150 - $500", min: 150, max: 500},
-  {key: "500+", label: "Above $500", min: 500, max: null},
+  { key: "0-50", label: "$0 - $50", min: 0, max: 50 },
+  { key: "50-150", label: "$50 - $150", min: 50, max: 150 },
+  { key: "150-500", label: "$150 - $500", min: 150, max: 500 },
+  { key: "500+", label: "Above $500", min: 500, max: null },
 ];
 
 type FacetName = "categories" | "brands" | "price" | "color" | "size" | "material" | "memory";
@@ -28,15 +28,11 @@ interface AttributeFacets {
 
 @Injectable()
 export class ProductService {
-  // fallback in-memory cache if Redis fails (structure: key -> { value, expiresAt })
   private fallbackCache = new Map<string, CacheEntry>();
   private readonly FACET_TTL_SECONDS = 30;
   private readonly logger = new Logger(ProductService.name);
   private redis: Redis;
 
-  /**
-   * @param prisma
-   */
   constructor(private prisma: PrismaService) {
     this.redis = new Redis(process.env.REDIS_URL || "redis://localhost:6379");
     this.redis.on("error", (err) => {
@@ -52,15 +48,18 @@ export class ProductService {
    * @returns string[]/[]
    */
   private parseComma(str?: string): string[] | [] {
-    if(!str) return [];
+    if (!str) {
+      return [];
+    }
     return str
       .split(",")
       .map((s) => s.trim())
-      .filter((s) => s.length > 0);
+      .filter(Boolean);
   }
 
   /**
-   * Build Prisma-style filter object;
+   * Build Prisma-where for all facets EXCEPT search (search is handled by FTS).
+   * Use this everywhere we need the non-search filters: brands, categories, price, attributes.
    * excludeFacet removes that facet from filtering
    *
    * @param dto
@@ -70,34 +69,27 @@ export class ProductService {
   private buildPrismaWhere(dto: GetProductsDto, excludeFacet?: string): any {
     const andClauses: any[] = [];
 
-    if(dto.search && excludeFacet !== "search") {
-      andClauses.push({
-        OR: [
-          {name: {contains: dto.search, mode: "insensitive"}},
-          {description: {contains: dto.search, mode: "insensitive"}},
-        ],
-      });
-    }
+    // Note: NO search here; FTS is applied separately via id IN matchedIds
 
-    if(dto.brands && excludeFacet !== "brands") {
+    if (dto.brands && excludeFacet !== "brands") {
       const brands = this.parseComma(dto.brands);
-      if(brands.length) {
+      if (brands.length) {
         andClauses.push({
           brand: {
-            name: {in: brands, mode: "insensitive"},
+            name: { in: brands, mode: "insensitive" },
           },
         });
       }
     }
 
-    if(dto.categories && excludeFacet !== "categories") {
+    if (dto.categories && excludeFacet !== "categories") {
       const categories = this.parseComma(dto.categories);
-      if(categories.length) {
+      if (categories.length) {
         andClauses.push({
           productCategories: {
             some: {
               category: {
-                name: {in: categories, mode: "insensitive"},
+                name: { in: categories, mode: "insensitive" },
               },
             },
           },
@@ -105,29 +97,29 @@ export class ProductService {
       }
     }
 
-    if(dto.price_min && excludeFacet !== "price") {
+    if (dto.price_min && excludeFacet !== "price") {
       const min = parseFloat(dto.price_min);
-      if(!Number.isNaN(min)) {
+      if (!Number.isNaN(min)) {
         andClauses.push({
-          price: {gte: min},
+          price: { gte: min },
         });
       }
     }
 
-    if(dto.price_max && excludeFacet !== "price") {
+    if (dto.price_max && excludeFacet !== "price") {
       const max = parseFloat(dto.price_max);
-      if(!Number.isNaN(max)) {
+      if (!Number.isNaN(max)) {
         andClauses.push({
-          price: {lte: max},
+          price: { lte: max },
         });
       }
     }
 
-    const attributeFields = ["color", "size", "material", "memory"];
+    const attributeFields = ["color", "size", "material", "memory"] as const;
     for(const attr of attributeFields) {
-      if((dto as any)[attr] && excludeFacet !== attr) {
+      if ((dto as any)[attr] && excludeFacet !== attr) {
         const values = this.parseComma((dto as any)[attr]);
-        if(values.length) {
+        if (values.length) {
           andClauses.push({
             OR: values.map((value: any) => ({
               attributes: {
@@ -140,10 +132,7 @@ export class ProductService {
       }
     }
 
-    if(andClauses.length) {
-      return {AND: andClauses};
-    }
-    return {};
+    return andClauses.length ? { AND: andClauses } : {};
   }
 
   /**
@@ -153,14 +142,14 @@ export class ProductService {
    * @private
    */
   private buildOrder(dto: GetProductsDto): any[] {
-    if(dto.sort_by === "price") {
-      return [{price: dto.sort_order}];
-    } else if(dto.sort_by === "name") {
-      return [{name: dto.sort_order}];
-    } else if(dto.sort_by === "relevance") {
-      return [{name: dto.sort_order}];
+    if (dto.sort_by === "price") {
+      return [{ price: dto.sort_order }];
+    } else if (dto.sort_by === "name") {
+      return [{ name: dto.sort_order }];
+    } else if (dto.sort_by === "relevance") { // fallback when no search
+      return [{ name: dto.sort_order }];
     }
-    return [{name: "asc"}];
+    return [{ name: "asc" }];
   }
 
   /**
@@ -206,16 +195,16 @@ export class ProductService {
     };
 
     // Exclude the facet being computed
-    if(facet === "brands") delete normalized.brands;
-    if(facet === "categories") delete normalized.categories;
-    if(facet === "price") {
+    if (facet === "brands") delete normalized.brands;
+    if (facet === "categories") delete normalized.categories;
+    if (facet === "price") {
       delete normalized.price_min;
       delete normalized.price_max;
     }
-    if(facet === "color") delete normalized.color;
-    if(facet === "size") delete normalized.size;
-    if(facet === "material") delete normalized.material;
-    if(facet === "memory") delete normalized.memory;
+    if (facet === "color") delete normalized.color;
+    if (facet === "size") delete normalized.size;
+    if (facet === "material") delete normalized.material;
+    if (facet === "memory") delete normalized.memory;
 
     // Sort keys and stringify to stabilize
     const ordered = Object.keys(normalized)
@@ -238,13 +227,13 @@ export class ProductService {
     // try redis
     try {
       const raw = await this.redis.get(key);
-      if(raw) {
+      if (raw) {
         return JSON.parse(raw) as FacetOptionDto[];
       }
-    } catch(e) {
+    } catch {
       // fallback to in-memory
       const entry = this.fallbackCache.get(key);
-      if(entry && entry.expiresAt > Date.now()) {
+      if (entry && entry.expiresAt > Date.now()) {
         return entry.value as FacetOptionDto[];
       }
     }
@@ -263,7 +252,7 @@ export class ProductService {
     const payload = JSON.stringify(value);
     try {
       await this.redis.set(key, payload, "EX", ttlSeconds);
-    } catch(e) {
+    } catch {
       this.fallbackCache.set(key, {
         value,
         expiresAt: Date.now() + ttlSeconds * 1000,
@@ -271,35 +260,168 @@ export class ProductService {
     }
   }
 
+  // ------------------------
+  // FTS helpers
+  // ------------------------
+
   /**
-   * Category facet (with caching and instrumentation)
-   * @param dto
+   * Return ALL product ids that match the FTS search ONLY (no other filters).
+   * Use this to inject "search constraint" into Prisma where (id IN …) for facets / non-relevance sorting.
    */
-  async getCategoryFacet(dto: GetProductsDto): Promise<{ facet: FacetOptionDto[]; timeMs: number }> {
+  private async ftsAllIdsForSearch(search: string): Promise<string[]> {
+    if (!search) return [];
+    const sql = `
+      WITH q AS (SELECT websearch_to_tsquery('english', $1) AS query)
+      SELECT p.id
+      FROM "Product" p,
+           q
+      WHERE p.tsv @@ q.query
+    `;
+    await this.prisma.$queryRaw<{ id: string }[]>`${this.prisma.$queryRawUnsafe(sql)}`;
+    // NOTE: $queryRaw tagged with template doesn't accept dynamic SQL string; pass parameters explicitly:
+    const rowsSafe = await this.prisma.$queryRaw<{ id: string }[]>(sql as any, search);
+    return rowsSafe.map((r) => r.id);
+  }
+
+  /**
+   * Given a set of candidate ids (already filtered by Prisma excluding search),
+   * return a page of ids sorted by FTS rank + total count (within candidate set).
+   * This is used when sort_by === "relevance".
+   */
+  private async ftsRankPageWithinSet(
+    search: string,
+    candidateIds: string[],
+    offset: number,
+    limit: number,
+  ): Promise<{ ids: string[]; total: number }> {
+    if (!search || candidateIds.length === 0) return { ids: [], total: 0 };
+
+    const rankSql = `
+      WITH q AS (SELECT websearch_to_tsquery('english', $1) AS query)
+      SELECT p.id, ts_rank_cd(p.tsv, q.query) AS rank
+      FROM "Product" p,
+           q
+      WHERE p.id = ANY ($2::uuid[])
+        AND p.tsv @@ q.query
+      ORDER BY rank DESC, p.id ASC
+      LIMIT $3 OFFSET $4
+    `;
+    const pageRows = await this.prisma.$queryRaw<{ id: string; rank: number }[]>(
+      rankSql as any,
+      search,
+      candidateIds,
+      limit,
+      offset,
+    );
+
+    const countSql = `
+      WITH q AS (SELECT websearch_to_tsquery('english', $1) AS query)
+      SELECT COUNT(*)::int AS total
+      FROM "Product" p,
+           q
+      WHERE p.id = ANY ($2::uuid[])
+        AND p.tsv @@ q.query
+    `;
+    const countRows = await this.prisma.$queryRaw<{ total: number }[]>(countSql as any, search, candidateIds);
+
+    return { ids: pageRows.map((r) => r.id), total: countRows[0]?.total ?? 0 };
+  }
+
+  /**
+   * Build raw WHERE clause (used by combined attribute facet SQL) but with FTS for search.
+   * (This replaces the prior ILIKE clause.)
+   *
+   * @param dto
+   * @param excludeFacet
+   * @private
+   */
+  private buildRawFilterClauses(dto: GetProductsDto, excludeFacet?: string): { whereClause: string; params: any[] } {
+    const clauses: string[] = [];
+    const params: any[] = [];
+    let idx = 1;
+
+    // FTS search
+    if (dto.search && excludeFacet !== "search") {
+      clauses.push(`(p.tsv @@ websearch_to_tsquery('english', $${idx}))`);
+      params.push(dto.search);
+      idx++;
+    }
+
+    // Brands
+    if (dto.brands && excludeFacet !== "brands") {
+      const brands = this.parseComma(dto.brands);
+      if (brands.length) {
+        clauses.push(`b.name IN (${brands.map(() => `$${idx++}`).join(",")})`);
+        params.push(...brands);
+      }
+    }
+
+    // Categories
+    if (dto.categories && excludeFacet !== "categories") {
+      const categories = this.parseComma(dto.categories);
+      if (categories.length) {
+        clauses.push(`c_filtered.name IN (${categories.map(() => `$${idx++}`).join(",")})`);
+        params.push(...categories);
+      }
+    }
+
+    // Price
+    if (dto.price_min && excludeFacet !== "price") {
+      clauses.push(`p.price >= $${idx}`);
+      params.push(parseFloat(dto.price_min));
+      idx++;
+    }
+    if (dto.price_max && excludeFacet !== "price") {
+      clauses.push(`p.price <= $${idx}`);
+      params.push(parseFloat(dto.price_max));
+      idx++;
+    }
+
+    // Attributes
+    const attributeFields = ["color", "size", "material", "memory"];
+    for(const attr of attributeFields) {
+      if ((dto as any)[attr] && excludeFacet !== attr) {
+        const values = this.parseComma((dto as any)[attr]);
+        if (values.length) {
+          clauses.push(`(p.attributes ->> '${attr}') IN (${values.map(() => `$${idx++}`).join(",")})`);
+          params.push(...values);
+        }
+      }
+    }
+
+    return { whereClause: clauses.length ? "WHERE " + clauses.join(" AND ") : "", params };
+  }
+
+  // ------------------------
+  // Facets (with caching)
+  // ------------------------
+  /**
+   * Category facet
+   *
+   * @param dto
+   * @param searchIds
+   */
+  async getCategoryFacet(dto: GetProductsDto, searchIds?: string[]): Promise<{ facet: FacetOptionDto[]; timeMs: number }> {
     const start = performance.now();
     const key = this.facetCacheKey("categories", dto);
     let facet = await this.getCached<FacetOptionDto[]>(key);
-    if(!facet) {
+    if (!facet) {
       const whereExcludingCategories = this.buildPrismaWhere(dto, "categories");
+      const where: any = { ...whereExcludingCategories };
+      if (dto.search && searchIds && searchIds.length) {
+        where.AND = (where.AND || []).concat({ id: { in: searchIds } });
+      }
 
       const grouped = await this.prisma.productCategory.groupBy({
         by: ["categoryId"],
-        where: {
-          product: whereExcludingCategories,
-        },
-        _count: {
-          productId: true,
-        },
-        orderBy: {
-          _count: {
-            productId: "desc",
-          },
-        },
+        where: { product: where },
+        _count: { productId: true },
+        orderBy: { _count: { productId: "desc" } },
       });
 
       const categoryIds = grouped.map((g) => g.categoryId);
       const categories = await this.prisma.category.findMany({
-        where: {id: {in: categoryIds}},
+        where: { id: { in: categoryIds } },
       });
       const idToName = new Map(categories.map((c) => [c.id, c.name]));
       const selected = this.parseComma(dto.categories);
@@ -317,36 +439,36 @@ export class ProductService {
     }
 
     const timeMs = Math.round(performance.now() - start);
-    return {facet, timeMs};
+    return { facet, timeMs };
   }
 
   /**
    * Brand facet
+   *
    * @param dto
+   * @param searchIds
    */
-  async getBrandFacet(dto: GetProductsDto): Promise<{ facet: FacetOptionDto[]; timeMs: number }> {
+  async getBrandFacet(dto: GetProductsDto, searchIds?: string[]): Promise<{ facet: FacetOptionDto[]; timeMs: number }> {
     const start = performance.now();
     const key = this.facetCacheKey("brands", dto);
     let facet = await this.getCached<FacetOptionDto[]>(key);
-    if(!facet) {
+    if (!facet) {
       const whereExcludingBrands = this.buildPrismaWhere(dto, "brands");
+      const where: any = { ...whereExcludingBrands };
+      if (dto.search && searchIds && searchIds.length) {
+        where.AND = (where.AND || []).concat({ id: { in: searchIds } });
+      }
 
       const grouped = await this.prisma.product.groupBy({
         by: ["brandId"],
-        where: whereExcludingBrands,
-        _count: {
-          id: true,
-        },
-        orderBy: {
-          _count: {
-            id: "desc",
-          },
-        },
+        where,
+        _count: { id: true },
+        orderBy: { _count: { id: "desc" } },
       });
 
       const brandIds = grouped.map((g) => g.brandId);
       const brands = await this.prisma.brand.findMany({
-        where: {id: {in: brandIds}},
+        where: { id: { in: brandIds } },
       });
       const idToName = new Map(brands.map((b) => [b.id, b.name]));
       const selected = this.parseComma(dto.brands);
@@ -364,42 +486,40 @@ export class ProductService {
     }
 
     const timeMs = Math.round(performance.now() - start);
-    return {facet, timeMs};
+    return { facet, timeMs };
   }
 
   /**
    * Price facet
+   *
    * @param dto
+   * @param searchIds
    */
-  async getPriceFacet(dto: GetProductsDto): Promise<{ facet: FacetOptionDto[]; timeMs: number }> {
+  async getPriceFacet(dto: GetProductsDto, searchIds?: string[]): Promise<{ facet: FacetOptionDto[]; timeMs: number }> {
     const start = performance.now();
     const key = this.facetCacheKey("price", dto);
     let facet = await this.getCached<FacetOptionDto[]>(key);
-    if(!facet) {
+    if (!facet) {
       const whereExcludingPrice = this.buildPrismaWhere(dto, "price");
       const promises = PRICE_RANGES.map(async(r) => {
-        const priceFilter: any = {};
-        if(r.max !== null) {
-          priceFilter.gte = r.min;
-          priceFilter.lt = r.max;
-        } else {
-          priceFilter.gte = r.min;
+        const priceFilter: any = r.max !== null ? { gte: r.min, lt: r.max } : { gte: r.min };
+
+        const where: any = { AND: [whereExcludingPrice, { price: priceFilter }] };
+        if (dto.search && searchIds && searchIds.length) {
+          where.AND.push({ id: { in: searchIds } });
         }
 
-        const count = await this.prisma.product.count({
-          where: {
-            AND: [whereExcludingPrice, {price: priceFilter}],
-          },
-        });
+        const count = await this.prisma.product.count({ where });
 
+        // selection marker
         const minFilter = dto.price_min ? parseFloat(dto.price_min) : null;
         const maxFilter = dto.price_max ? parseFloat(dto.price_max) : null;
         let selected = false;
-        if(minFilter !== null && maxFilter !== null) {
-          if(r.max !== null) {
-            if(minFilter === r.min && maxFilter === r.max) selected = true;
+        if (minFilter !== null && maxFilter !== null) {
+          if (r.max !== null) {
+            if (minFilter === r.min && maxFilter === r.max) selected = true;
           } else {
-            if(minFilter >= r.min && (maxFilter === null || maxFilter >= r.min)) selected = true;
+            if (minFilter >= r.min && (maxFilter >= r.min)) selected = true;
           }
         }
 
@@ -416,81 +536,13 @@ export class ProductService {
     }
 
     const timeMs = Math.round(performance.now() - start);
-    return {facet, timeMs};
+    return { facet, timeMs };
   }
 
   /**
-   * Helper to build the raw filter clause for an attribute facet with exclusion
-   * @param dto
-   * @param excludeFacet
-   * @private
-   */
-  private buildRawFilterClauses(dto: GetProductsDto, excludeFacet?: string): { whereClause: string; params: any[] } {
-    const clauses: string[] = [];
-    const params: any[] = [];
-    let idx = 1;
-
-    if(dto.search && excludeFacet !== "search") {
-      clauses.push(`(p.name ILIKE $${idx} OR p.description ILIKE $${idx})`);
-      params.push(`%${dto.search}%`);
-      idx++;
-    }
-
-    if(dto.brands && excludeFacet !== "brands") {
-      const brands = this.parseComma(dto.brands);
-      if(brands.length) {
-        clauses.push(`b.name IN (${brands.map(() => `$${idx}`).join(",")})`);
-        brands.forEach((b) => {
-          params.push(b);
-          idx++;
-        });
-      }
-    }
-
-    if(dto.categories && excludeFacet !== "categories") {
-      const categories = this.parseComma(dto.categories);
-      if(categories.length) {
-        clauses.push(`c_filtered.name IN (${categories.map(() => `$${idx}`).join(",")})`);
-        categories.forEach((c) => {
-          params.push(c);
-          idx++;
-        });
-      }
-    }
-
-    if(dto.price_min && excludeFacet !== "price") {
-      clauses.push(`p.price >= $${idx}`);
-      params.push(parseFloat(dto.price_min));
-      idx++;
-    }
-    if(dto.price_max && excludeFacet !== "price") {
-      clauses.push(`p.price <= $${idx}`);
-      params.push(parseFloat(dto.price_max));
-      idx++;
-    }
-
-    const attributeFields = ["color", "size", "material", "memory"];
-    for(const attr of attributeFields) {
-      if((dto as any)[attr] && excludeFacet !== attr) {
-        const values = this.parseComma((dto as any)[attr]);
-        if(values.length) {
-          clauses.push(`(p.attributes ->> '${attr}') IN (${values.map(() => `$${idx}`).join(",")})`);
-          values.forEach((v) => {
-            params.push(v);
-            idx++;
-          });
-        }
-      }
-    }
-
-    return {
-      whereClause: clauses.length ? "WHERE " + clauses.join(" AND ") : "",
-      params,
-    };
-  }
-
-  /**
-   * Batched attribute facets (color, size, material, memory) in one combined SQL call, with caching and timings
+   * Combined attribute facets (color/size/material/memory) using raw SQL.
+   * Now uses FTS (via buildRawFilterClauses which inserts p.tsv @@ websearch_to_tsquery).
+   *
    * @param dto
    */
   async getAllAttributeFacets(dto: GetProductsDto): Promise<{ facets: AttributeFacets; times: Record<string, number> }> {
@@ -503,20 +555,15 @@ export class ProductService {
       memory: this.facetCacheKey("memory", dto),
     };
 
-    // Attempt to get all four from cache
-    const cachedColor = await this.getCached<FacetOptionDto[]>(keys.color);
-    const cachedSize = await this.getCached<FacetOptionDto[]>(keys.size);
-    const cachedMaterial = await this.getCached<FacetOptionDto[]>(keys.material);
-    const cachedMemory = await this.getCached<FacetOptionDto[]>(keys.memory);
+    const [cachedColor, cachedSize, cachedMaterial, cachedMemory] = await Promise.all([
+      this.getCached<FacetOptionDto[]>(keys.color),
+      this.getCached<FacetOptionDto[]>(keys.size),
+      this.getCached<FacetOptionDto[]>(keys.material),
+      this.getCached<FacetOptionDto[]>(keys.memory),
+    ]);
 
-    if(cachedColor && cachedSize && cachedMaterial && cachedMemory) {
-      const times = {
-        colorMs: 0,
-        sizeMs: 0,
-        materialMs: 0,
-        memoryMs: 0,
-        totalAttributesMs: Math.round(performance.now() - start),
-      };
+    if (cachedColor && cachedSize && cachedMaterial && cachedMemory) {
+      const totalAttributesMs = Math.round(performance.now() - start);
       return {
         facets: {
           color: cachedColor,
@@ -524,7 +571,13 @@ export class ProductService {
           material: cachedMaterial,
           memory: cachedMemory,
         },
-        times,
+        times: {
+          colorMs: 0,
+          sizeMs: 0,
+          materialMs: 0,
+          memoryMs: 0,
+          totalAttributesMs,
+        },
       };
     }
 
@@ -538,71 +591,69 @@ export class ProductService {
     const shiftPlaceholders = (clause: string, offset: number) =>
       clause.replace(/\$(\d+)/g, (_, num) => `$${parseInt(num, 10) + offset}`);
 
-    // Build combined SQL with CTEs
-    let paramCursor = 0;
+    // concat params with proper shifts
     const colorWhere = shiftPlaceholders(colorClause.whereClause, 0);
     const colorParams = [...colorClause.params];
-    paramCursor += colorParams.length;
 
     const sizeWhere = shiftPlaceholders(sizeClause.whereClause, colorParams.length);
     const sizeParams = [...sizeClause.params];
-    paramCursor += sizeParams.length;
 
     const materialWhere = shiftPlaceholders(materialClause.whereClause, colorParams.length + sizeParams.length);
     const materialParams = [...materialClause.params];
-    paramCursor += materialParams.length;
 
-    const memoryWhere = shiftPlaceholders(memoryClause.whereClause, colorParams.length + sizeParams.length + materialParams.length);
+    const memoryWhere = shiftPlaceholders(
+      memoryClause.whereClause,
+      colorParams.length + sizeParams.length + materialParams.length,
+    );
     const memoryParams = [...memoryClause.params];
 
     const combinedParams = [...colorParams, ...sizeParams, ...materialParams, ...memoryParams];
 
-    /* language=PostgreSQL */
     const combinedQuery = `
-        WITH color_base AS (SELECT p.id, p.attributes ->> 'color' AS val
-                            FROM "Product" p
-                                     JOIN "Brand" b ON p."brandId" = b.id
-                                     LEFT JOIN "ProductCategory" pc ON p.id = pc."productId"
-                                     LEFT JOIN "Category" c ON c.id = pc."categoryId"
-                                ${colorWhere.replace(/c_filtered/g, "c")}
-                                AND p.attributes ->> 'color' IS NOT NULL),
-             size_base AS (SELECT p.id, p.attributes ->> 'size' AS val
-                           FROM "Product" p
+      WITH color_base AS (SELECT p.id, p.attributes ->> 'color' AS val
+                          FROM "Product" p
+                                 JOIN "Brand" b ON p."brandId" = b.id
+                                 LEFT JOIN "ProductCategory" pc ON p.id = pc."productId"
+                                 LEFT JOIN "Category" c ON c.id = pc."categoryId"
+                            ${colorWhere.replace(/c_filtered/g, "c")}
+                            AND p.attributes ->> 'color' IS NOT NULL),
+           size_base AS (SELECT p.id, p.attributes ->> 'size' AS val
+                         FROM "Product" p
+                                JOIN "Brand" b ON p."brandId" = b.id
+                                LEFT JOIN "ProductCategory" pc ON p.id = pc."productId"
+                                LEFT JOIN "Category" c ON c.id = pc."categoryId"
+                           ${sizeWhere.replace(/c_filtered/g, "c")}
+                           AND p.attributes ->> 'size' IS NOT NULL),
+           material_base AS (SELECT p.id, p.attributes ->> 'material' AS val
+                             FROM "Product" p
                                     JOIN "Brand" b ON p."brandId" = b.id
                                     LEFT JOIN "ProductCategory" pc ON p.id = pc."productId"
                                     LEFT JOIN "Category" c ON c.id = pc."categoryId"
-                               ${sizeWhere.replace(/c_filtered/g, "c")}
-                               AND p.attributes ->> 'size' IS NOT NULL),
-             material_base AS (SELECT p.id, p.attributes ->> 'material' AS val
-                               FROM "Product" p
-                                        JOIN "Brand" b ON p."brandId" = b.id
-                                        LEFT JOIN "ProductCategory" pc ON p.id = pc."productId"
-                                        LEFT JOIN "Category" c ON c.id = pc."categoryId"
-                                   ${materialWhere.replace(/c_filtered/g, "c")}
-                                   AND p.attributes ->> 'material' IS NOT NULL),
-             memory_base AS (SELECT p.id, p.attributes ->> 'memory' AS val
-                             FROM "Product" p
-                                      JOIN "Brand" b ON p."brandId" = b.id
-                                      LEFT JOIN "ProductCategory" pc ON p.id = pc."productId"
-                                      LEFT JOIN "Category" c ON c.id = pc."categoryId"
-                                 ${memoryWhere.replace(/c_filtered/g, "c")}
-                                 AND p.attributes ->> 'memory' IS NOT NULL)
-        SELECT (SELECT json_agg(json_build_object('value', val, 'count', cnt))
-                FROM (SELECT val, COUNT(DISTINCT id) AS cnt FROM color_base GROUP BY val ORDER BY cnt DESC) t)    AS color_facet,
-               (SELECT json_agg(json_build_object('value', val, 'count', cnt))
-                FROM (SELECT val, COUNT(DISTINCT id) AS cnt FROM size_base GROUP BY val ORDER BY cnt DESC) t)     AS size_facet,
-               (SELECT json_agg(json_build_object('value', val, 'count', cnt))
-                FROM (SELECT val, COUNT(DISTINCT id) AS cnt FROM material_base GROUP BY val ORDER BY cnt DESC) t) AS material_facet,
-               (SELECT json_agg(json_build_object('value', val, 'count', cnt))
-                FROM (SELECT val, COUNT(DISTINCT id) AS cnt FROM memory_base GROUP BY val ORDER BY cnt DESC) t)   AS memory_facet
+                               ${materialWhere.replace(/c_filtered/g, "c")}
+                               AND p.attributes ->> 'material' IS NOT NULL),
+           memory_base AS (SELECT p.id, p.attributes ->> 'memory' AS val
+                           FROM "Product" p
+                                  JOIN "Brand" b ON p."brandId" = b.id
+                                  LEFT JOIN "ProductCategory" pc ON p.id = pc."productId"
+                                  LEFT JOIN "Category" c ON c.id = pc."categoryId"
+                             ${memoryWhere.replace(/c_filtered/g, "c")}
+                             AND p.attributes ->> 'memory' IS NOT NULL)
+      SELECT (SELECT json_agg(json_build_object('value', val, 'count', cnt))
+              FROM (SELECT val, COUNT(DISTINCT id) AS cnt FROM color_base GROUP BY val ORDER BY cnt DESC) t)    AS color_facet,
+             (SELECT json_agg(json_build_object('value', val, 'count', cnt))
+              FROM (SELECT val, COUNT(DISTINCT id) AS cnt FROM size_base GROUP BY val ORDER BY cnt DESC) t)     AS size_facet,
+             (SELECT json_agg(json_build_object('value', val, 'count', cnt))
+              FROM (SELECT val, COUNT(DISTINCT id) AS cnt FROM material_base GROUP BY val ORDER BY cnt DESC) t) AS material_facet,
+             (SELECT json_agg(json_build_object('value', val, 'count', cnt))
+              FROM (SELECT val, COUNT(DISTINCT id) AS cnt FROM memory_base GROUP BY val ORDER BY cnt DESC) t)   AS memory_facet
     `;
 
-    const raw: Array<{
+    const raw = await this.prisma.$queryRawUnsafe<{
       color_facet: Array<{ value: string; count: number }> | null;
       size_facet: Array<{ value: string; count: number }> | null;
       material_facet: Array<{ value: string; count: number }> | null;
       memory_facet: Array<{ value: string; count: number }> | null;
-    }> = await this.prisma.$queryRawUnsafe(combinedQuery, ...combinedParams);
+    }[]>(combinedQuery, ...combinedParams);
 
     const row = raw[0] || {
       color_facet: [],
@@ -611,11 +662,10 @@ export class ProductService {
       memory_facet: [],
     };
 
-    // Build each facet, marking selections
-    const buildFacetFromRaw = (rawArr: Array<{ value: string; count: number }> | null, selectedRaw?: string) => {
+    const buildFacet = (arr: Array<{ value: string; count: number }> | null, selectedRaw?: string) => {
       const selected = this.parseComma(selectedRaw);
-      if(!rawArr) return [];
-      return rawArr.map((r) => ({
+      if (!arr) return [];
+      return arr.map((r) => ({
         key: r.value,
         label: r.value,
         count: r.count,
@@ -623,10 +673,10 @@ export class ProductService {
       }));
     };
 
-    const colorFacet = buildFacetFromRaw(row.color_facet, (dto as any).color);
-    const sizeFacet = buildFacetFromRaw(row.size_facet, (dto as any).size);
-    const materialFacet = buildFacetFromRaw(row.material_facet, (dto as any).material);
-    const memoryFacet = buildFacetFromRaw(row.memory_facet, (dto as any).memory);
+    const colorFacet = buildFacet(row.color_facet, (dto as any).color);
+    const sizeFacet = buildFacet(row.size_facet, (dto as any).size);
+    const materialFacet = buildFacet(row.material_facet, (dto as any).material);
+    const memoryFacet = buildFacet(row.memory_facet, (dto as any).memory);
 
     // Cache each individually
     await Promise.all([
@@ -637,25 +687,26 @@ export class ProductService {
     ]);
 
     const totalAttributesMs = Math.round(performance.now() - start);
-    const times = {
-      colorMs: totalAttributesMs,
-      sizeMs: totalAttributesMs,
-      materialMs: totalAttributesMs,
-      memoryMs: totalAttributesMs,
-      totalAttributesMs,
-    };
-
     return {
       facets: {
         color: colorFacet,
         size: sizeFacet,
         material: materialFacet,
-        memory: memoryFacet,
+        memory: memoryFacet
       },
-      times,
+      times: {
+        colorMs: totalAttributesMs,
+        sizeMs: totalAttributesMs,
+        materialMs: totalAttributesMs,
+        memoryMs: totalAttributesMs,
+        totalAttributesMs,
+      },
     };
   }
 
+  // ------------------------
+  // Public: products + facets
+  // ------------------------
   /**
    * Core public method: products + all facets + timings
    * @param dto
@@ -667,44 +718,102 @@ export class ProductService {
     const pageSize = dto.pageSize && dto.pageSize > 0 ? dto.pageSize : 24;
     const skip = (page - 1) * pageSize;
 
-    const mainWhere = this.buildPrismaWhere(dto);
+    const whereNoSearch = this.buildPrismaWhere(dto, "search");
     const orderBy = this.buildOrder(dto);
 
+    let total: number;
+    let productsRaw: any[];
+
     const productStart = performance.now();
-    const [total, productsRaw] = await Promise.all([
-      this.prisma.product.count({where: mainWhere}),
-      this.prisma.product.findMany({
-        where: mainWhere,
-        include: {
-          brand: true,
-          productCategories: {
-            include: {category: true},
-          },
-        },
-        orderBy,
+
+    if (dto.sort_by === "relevance" && dto.search) {
+      // Relevance sort: rank by FTS within the filtered set
+      // 1) Get candidate ids by Prisma (filters only, no search)
+      const candidateIdsRows = await this.prisma.product.findMany({
+        where: whereNoSearch,
+        select: { id: true },
+      });
+      const candidateIds = candidateIdsRows.map((r) => r.id);
+
+      // 2) Rank & paginate within the candidate ids
+      const { ids: pageIds, total: rankTotal } = await this.ftsRankPageWithinSet(
+        dto.search,
+        candidateIds,
         skip,
-        take: pageSize,
-      }),
-    ]);
+        pageSize,
+      );
+      total = rankTotal;
+
+      // 3) Fetch details for pageIds and preserve order
+      if (pageIds.length) {
+        const batch = await this.prisma.product.findMany({
+          where: { id: { in: pageIds } },
+          include: {
+            brand: true,
+            productCategories: { include: { category: true } },
+          },
+        });
+        // order by rank (pageIds order)
+        const byId = new Map(batch.map((b) => [b.id, b]));
+        productsRaw = pageIds.map((id) => byId.get(id)).filter(Boolean) as any[];
+      } else {
+        productsRaw = [];
+      }
+    } else {
+      // Non-relevance sort (or no search): inject search constraint via id IN (FTS ids)
+      let whereCombined: any = { ...whereNoSearch };
+      if (dto.search) {
+        const searchIds = await this.ftsAllIdsForSearch(dto.search);
+        if (searchIds.length === 0) {
+          // quick exit
+          productsRaw = [];
+          total = 0;
+
+          // still compute facets w/ empty set path below
+          return await this.buildResult(dto, productsRaw, 0, page, pageSize, productStart, overallStart, []);
+        }
+        whereCombined.AND = (whereCombined.AND || []).concat({ id: { in: searchIds } });
+      }
+
+      [total, productsRaw] = await Promise.all([
+        this.prisma.product.count({ where: whereCombined }),
+        this.prisma.product.findMany({
+          where: whereCombined,
+          include: {
+            brand: true,
+            productCategories: {
+              include: { category: true },
+            },
+          },
+          orderBy,
+          skip,
+          take: pageSize,
+        }),
+      ]);
+    }
+
     const products = productsRaw.map((p) => this.flattenProduct(p));
     const productsMs = Math.round(performance.now() - productStart);
 
-    // Facets with timing
+    // Facets: supply FTS ids (search constraint only)
+    // so facet counts reflect search + other filters (excluding the facet being computed)
+    const searchIdsForFacets = dto.search ? await this.ftsAllIdsForSearch(dto.search) : [];
+
     const [
-      {facet: categoryFacet, timeMs: categoriesMs},
-      {facet: brandFacet, timeMs: brandsMs},
-      {facet: priceFacet, timeMs: priceMs},
+      { facet: categoryFacet, timeMs: categoriesMs },
+      { facet: brandFacet, timeMs: brandsMs },
+      { facet: priceFacet, timeMs: priceMs },
       attributeResult,
     ] = await Promise.all([
-      this.getCategoryFacet(dto),
-      this.getBrandFacet(dto),
-      this.getPriceFacet(dto),
+      this.getCategoryFacet(dto, searchIdsForFacets),
+      this.getBrandFacet(dto, searchIdsForFacets),
+      this.getPriceFacet(dto, searchIdsForFacets),
       this.getAllAttributeFacets(dto),
     ]);
 
-    const {facets: attributeFacets, times: attributeTimes} = attributeResult;
+    const { facets: attributeFacets, times: attributeTimes } = attributeResult;
 
-    const result = {
+    return {
       products,
       total,
       facets: {
@@ -734,25 +843,86 @@ export class ProductService {
         },
       },
     };
-
-    return result;
   }
 
+  private async buildResult(
+    dto: GetProductsDto,
+    productsRaw: any[],
+    total: number,
+    page: number,
+    pageSize: number,
+    productStart: number,
+    overallStart: number,
+    searchIdsForFacets: string[],
+  ) {
+    const products = productsRaw.map((p) => this.flattenProduct(p));
+    const productsMs = Math.round(performance.now() - productStart);
+
+    const [
+      { facet: categoryFacet, timeMs: categoriesMs },
+      { facet: brandFacet, timeMs: brandsMs },
+      { facet: priceFacet, timeMs: priceMs },
+      attributeResult,
+    ] = await Promise.all([
+      this.getCategoryFacet(dto, searchIdsForFacets),
+      this.getBrandFacet(dto, searchIdsForFacets),
+      this.getPriceFacet(dto, searchIdsForFacets),
+      this.getAllAttributeFacets(dto),
+    ]);
+    const { facets: attributeFacets, times: attributeTimes } = attributeResult;
+
+    return {
+      products,
+      total,
+      facets: {
+        categories: categoryFacet,
+        brands: brandFacet,
+        priceRanges: priceFacet,
+        color: attributeFacets.color,
+        size: attributeFacets.size,
+        material: attributeFacets.material,
+        memory: attributeFacets.memory,
+      },
+      pagination: {
+        page,
+        pageSize
+      },
+      metadata: {
+        timings: {
+          productsMs,
+          categoriesMs,
+          brandsMs,
+          priceMs,
+          colorMs: attributeTimes.colorMs,
+          sizeMs: attributeTimes.sizeMs,
+          materialMs: attributeTimes.materialMs,
+          memoryMs: attributeTimes.memoryMs,
+          totalMs: Math.round(performance.now() - overallStart),
+        },
+      },
+    };
+  }
+
+  // ------------------------
+  // Single product
+  // ------------------------
   /**
    * Single product fetch by ID
    * @param id
    */
   async getProductById(id: string): Promise<ProductDto | null> {
     const product = await this.prisma.product.findUnique({
-      where: {id},
+      where: { id },
       include: {
         brand: true,
         productCategories: {
-          include: {category: true},
+          include: { category: true },
         },
       },
     });
-    if(!product) return null;
+
+    if (!product) return null;
+
     return this.flattenProduct(product);
   }
 }
