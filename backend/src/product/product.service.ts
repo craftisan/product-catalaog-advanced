@@ -4,6 +4,7 @@ import { GetProductsDto } from "@/product/dto/get-products.dto";
 import Redis from "ioredis";
 import { performance } from "perf_hooks";
 import { FacetOptionDto, ProductDto } from "@/product/dto/response.dto";
+import { Prisma } from "@prisma/client";
 
 const PRICE_RANGES = [
   { key: "0-50", label: "$0 - $50", min: 0, max: 50 },
@@ -270,17 +271,13 @@ export class ProductService {
    */
   private async ftsAllIdsForSearch(search: string): Promise<string[]> {
     if (!search) return [];
-    const sql = `
-      WITH q AS (SELECT websearch_to_tsquery('english', $1) AS query)
-      SELECT p.id
-      FROM "Product" p,
-           q
-      WHERE p.tsv @@ q.query
-    `;
-    await this.prisma.$queryRaw<{ id: string }[]>`${this.prisma.$queryRawUnsafe(sql)}`;
-    // NOTE: $queryRaw tagged with template doesn't accept dynamic SQL string; pass parameters explicitly:
-    const rowsSafe = await this.prisma.$queryRaw<{ id: string }[]>(sql as any, search);
-    return rowsSafe.map((r) => r.id);
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+    WITH q AS (SELECT websearch_to_tsquery('english', ${search}) AS query)
+    SELECT p.id
+    FROM "Product" p, q
+    WHERE p.tsv @@ q.query
+  `;
+    return rows.map(r => r.id);
   }
 
   /**
@@ -296,35 +293,28 @@ export class ProductService {
   ): Promise<{ ids: string[]; total: number }> {
     if (!search || candidateIds.length === 0) return { ids: [], total: 0 };
 
-    const rankSql = `
-      WITH q AS (SELECT websearch_to_tsquery('english', $1) AS query)
-      SELECT p.id, ts_rank_cd(p.tsv, q.query) AS rank
-      FROM "Product" p,
-           q
-      WHERE p.id = ANY ($2::uuid[])
-        AND p.tsv @@ q.query
-      ORDER BY rank DESC, p.id ASC
-      LIMIT $3 OFFSET $4
-    `;
-    const pageRows = await this.prisma.$queryRaw<{ id: string; rank: number }[]>(
-      rankSql as any,
-      search,
-      candidateIds,
-      limit,
-      offset,
-    );
+    // Safely build an IN list
+    const idList = Prisma.join(candidateIds);
 
-    const countSql = `
-      WITH q AS (SELECT websearch_to_tsquery('english', $1) AS query)
-      SELECT COUNT(*)::int AS total
-      FROM "Product" p,
-           q
-      WHERE p.id = ANY ($2::uuid[])
-        AND p.tsv @@ q.query
-    `;
-    const countRows = await this.prisma.$queryRaw<{ total: number }[]>(countSql as any, search, candidateIds);
+    const pageRows = await this.prisma.$queryRaw<{ id: string; rank: number }[]>`
+    WITH q AS (SELECT websearch_to_tsquery('english', ${search}) AS query)
+    SELECT p.id, ts_rank_cd(p.tsv, q.query) AS rank
+    FROM "Product" p, q
+    WHERE p.id IN (${idList})
+      AND p.tsv @@ q.query
+    ORDER BY rank DESC, p.id ASC
+    LIMIT ${limit} OFFSET ${offset}
+  `;
 
-    return { ids: pageRows.map((r) => r.id), total: countRows[0]?.total ?? 0 };
+    const countRows = await this.prisma.$queryRaw<{ total: number }[]>`
+    WITH q AS (SELECT websearch_to_tsquery('english', ${search}) AS query)
+    SELECT COUNT(*)::int AS total
+    FROM "Product" p, q
+    WHERE p.id IN (${idList})
+      AND p.tsv @@ q.query
+  `;
+
+    return { ids: pageRows.map(r => r.id), total: countRows[0]?.total ?? 0 };
   }
 
   /**
